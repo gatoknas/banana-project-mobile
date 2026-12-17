@@ -18,7 +18,12 @@ val localPropertiesFile = rootProject.file("local.properties")
 if (localPropertiesFile.exists()) {
     localProperties.load(localPropertiesFile.inputStream())
 }
-val apiBaseUrl = localProperties.getProperty("API_BASE_URL") ?: "\"http://10.0.2.2:8080\""
+val apiBaseUrl = localProperties.getProperty("API_BASE_URL") ?: "\"http://localhost:8082\""
+val oidcIssuerUri = localProperties.getProperty("OIDC_ISSUER_URI") ?: "\"https://auth.ayurami.com/application/o/ayurami-mobile-pos/\""
+val oidcClientId = localProperties.getProperty("OIDC_CLIENT_ID") ?: "\"ayurami-mobile-pos\""
+val oidcRedirectUri = localProperties.getProperty("OIDC_REDIRECT_URI") ?: "\"com.ayurami.pos://auth/callback\""
+val oidcScope = localProperties.getProperty("OIDC_SCOPE") ?: "\"openid profile email offline_access\""
+val allowLegacyLogin = localProperties.getProperty("ALLOW_LEGACY_LOGIN") ?: "true"
 
 android {
     namespace = "org.banana.project"
@@ -32,7 +37,13 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["appAuthRedirectScheme"] = "com.ayurami.pos"
         buildConfigField("String", "API_BASE_URL", apiBaseUrl)
+        buildConfigField("String", "OIDC_ISSUER_URI", oidcIssuerUri)
+        buildConfigField("String", "OIDC_CLIENT_ID", oidcClientId)
+        buildConfigField("String", "OIDC_REDIRECT_URI", oidcRedirectUri)
+        buildConfigField("String", "OIDC_SCOPE", oidcScope)
+        buildConfigField("boolean", "ALLOW_LEGACY_LOGIN", allowLegacyLogin)
     }
 
     buildFeatures {
@@ -129,9 +140,45 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
 
-    // Security
+    // Security & OIDC PKCE (Authentik)
     implementation(libs.androidx.security.crypto)
+    implementation(libs.appauth)
 
     // Coil for image loading (avatar)
     implementation(libs.coil.compose)
 }
+
+// Automatically forward host API port 8082 to USB-connected Android devices via ADB reverse
+tasks.register("reverseAdbPorts") {
+    group = "development"
+    description = "Forward host API port 8082 to connected Android devices via ADB reverse"
+    doLast {
+        try {
+            val sdkDir = localProperties.getProperty("sdk.dir")
+                ?.replace("\\:", ":")
+                ?.replace("\\\\", "/")
+            val adbExe = if (sdkDir != null) {
+                val file = file("$sdkDir/platform-tools/adb.exe")
+                if (file.exists()) file.absolutePath else "adb"
+            } else "adb"
+
+            ProcessBuilder(adbExe, "reverse", "tcp:8082", "tcp:8082")
+                .redirectErrorStream(true)
+                .start()
+                .waitFor()
+        } catch (_: Exception) {
+            // Silently ignore if device is not connected or adb is unavailable
+        }
+    }
+}
+
+if (System.getenv("CI") == null) {
+    tasks.matching {
+        it.name.startsWith("install") ||
+        it.name.startsWith("assemble") ||
+        it.name == "preBuild"
+    }.configureEach {
+        dependsOn("reverseAdbPorts")
+    }
+}
+

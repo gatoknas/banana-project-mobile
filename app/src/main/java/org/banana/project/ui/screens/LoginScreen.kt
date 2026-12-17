@@ -1,5 +1,7 @@
 package org.banana.project.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,10 +21,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -30,7 +35,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cafe.adriel.voyager.core.screen.Screen
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
+import kotlinx.coroutines.launch
 import org.banana.project.R
+import org.banana.project.data.auth.OidcAuthManager
 import org.banana.project.navigation.SaleCreationScreen
 import org.banana.project.presentation.login.LoginEvent
 import org.banana.project.presentation.login.LoginViewModel
@@ -44,7 +51,38 @@ class LoginScreen : Screen {
         val viewModel: LoginViewModel = hiltViewModel()
         val state by viewModel.state.collectAsStateWithLifecycle()
         val navigator = LocalNavigator.currentOrThrow
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val oidcAuthManager = remember { OidcAuthManager() }
         val scrollState = rememberScrollState()
+        val isBusy = state.isLoading || state.isOidcLoading
+
+        val oidcLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.StartActivityForResult()
+        ) { activityResult ->
+            scope.launch {
+                val exchange = oidcAuthManager.exchangeAuthorizationResult(
+                    context = context,
+                    resultIntent = activityResult.data
+                )
+                exchange.onSuccess { tokens ->
+                    viewModel.onEvent(
+                        LoginEvent.OidcTokensReceived(
+                            accessToken = tokens.accessToken,
+                            refreshToken = tokens.refreshToken,
+                            authStateJson = tokens.authStateJson,
+                            onSuccess = { navigator.replaceAll(SaleCreationScreen()) }
+                        )
+                    )
+                }.onFailure { err ->
+                    viewModel.onEvent(
+                        LoginEvent.OidcLoginFailed(
+                            err.message ?: "No se pudo completar el inicio de sesión con Authentik."
+                        )
+                    )
+                }
+            }
+        }
 
         Box(
             modifier = Modifier
@@ -62,7 +100,6 @@ class LoginScreen : Screen {
                     .verticalScroll(scrollState)
                     .padding(vertical = 16.dp)
             ) {
-                // Ayurami Logo Image - sized larger for retro brand presence
                 Image(
                     painter = painterResource(id = R.drawable.ayurami_logo),
                     contentDescription = "Ayurami Logo",
@@ -75,8 +112,8 @@ class LoginScreen : Screen {
 
                 RetroCard(
                     modifier = Modifier.fillMaxWidth(),
-                    backgroundColor = MaterialTheme.colorScheme.surface, // Cream
-                    borderColor = MaterialTheme.colorScheme.outline      // GoldenTitle Yellow
+                    backgroundColor = MaterialTheme.colorScheme.surface,
+                    borderColor = MaterialTheme.colorScheme.outline
                 ) {
                     Column(
                         modifier = Modifier
@@ -90,7 +127,7 @@ class LoginScreen : Screen {
                             fontSize = 24.sp,
                             fontWeight = FontWeight.Black,
                             letterSpacing = 2.sp,
-                            modifier = Modifier.padding(bottom = 24.dp)
+                            modifier = Modifier.padding(bottom = 20.dp)
                         )
 
                         if (!state.errorMessage.isNullOrEmpty()) {
@@ -112,115 +149,119 @@ class LoginScreen : Screen {
                             Spacer(modifier = Modifier.height(16.dp))
                         }
 
-                        // Usuario input
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "Usuario",
-                                color = TechniColors.Crimson,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 18.sp,
-                                modifier = Modifier.padding(bottom = 8.dp)
-                            )
-                            RetroTextField(
-                                value = state.username,
-                                onValueChange = { viewModel.onEvent(LoginEvent.UsernameChanged(it)) },
-                                placeholder = "ej. admin",
-                                enabled = !state.isLoading
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        // Contraseña input
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "Contraseña",
-                                color = TechniColors.Crimson,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 18.sp,
-                                modifier = Modifier.padding(bottom = 8.dp)
-                            )
-                            RetroTextField(
-                                value = state.password,
-                                onValueChange = { viewModel.onEvent(LoginEvent.PasswordChanged(it)) },
-                                placeholder = "••••••••",
-                                visualTransformation = PasswordVisualTransformation(),
-                                enabled = !state.isLoading
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(28.dp))
-
-                        // Retro Styled shadow button
-                        val buttonColor = if (state.isLoading) {
-                            MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
-                        } else {
-                            MaterialTheme.colorScheme.outline
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(60.dp)
-                                .padding(bottom = 4.dp, end = 4.dp) // padding so shadow isn't clipped
-                                .drawBehind {
-                                    drawRoundRect(
-                                        color = Color.Black,
-                                        topLeft = Offset(4.dp.toPx(), 4.dp.toPx()),
-                                        size = this.size,
-                                        cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx())
-                                    )
+                        // Primary Authentik OIDC PKCE Launcher
+                        RetroPrimaryButton(
+                            text = "INICIAR SESIÓN CON AUTHENTIK",
+                            loadingText = "CONECTANDO CON AUTHENTIK...",
+                            isLoading = state.isOidcLoading,
+                            enabled = !isBusy,
+                            onClick = {
+                                viewModel.onEvent(LoginEvent.OidcLoginStarted)
+                                scope.launch {
+                                    oidcAuthManager.createAuthorizationIntent(context)
+                                        .onSuccess { intent -> oidcLauncher.launch(intent) }
+                                        .onFailure { err ->
+                                            viewModel.onEvent(
+                                                LoginEvent.OidcLoginFailed(
+                                                    err.message ?: "No se pudo abrir Authentik."
+                                                )
+                                            )
+                                        }
                                 }
-                                .border(
-                                    width = 4.dp,
-                                    color = Color.Black,
-                                    shape = RoundedCornerShape(16.dp)
-                                )
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(
-                                    color = buttonColor,
-                                    shape = RoundedCornerShape(16.dp)
-                                )
-                                .clickable(enabled = !state.isLoading) {
-                                    viewModel.onEvent(LoginEvent.Submit(onSuccess = {
-                                        navigator.replaceAll(SaleCreationScreen())
-                                    }))
+                            }
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Text(
+                            text = "Incluye recuperación de contraseña y autenticación en dos pasos (MFA).",
+                            color = Color.Black.copy(alpha = 0.7f),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
+                        )
+
+                        if (state.allowLegacyLogin) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = if (state.showLegacyForm) {
+                                    "Ocultar acceso local"
+                                } else {
+                                    "Usar acceso local (transición)"
                                 },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (state.isLoading) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    CircularProgressIndicator(
-                                        color = TechniColors.Crimson,
-                                        modifier = Modifier.size(24.dp),
-                                        strokeWidth = 3.dp
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "INICIANDO SESIÓN...",
-                                        color = TechniColors.Crimson,
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = 18.sp
-                                    )
-                                }
-                            } else {
+                                color = TechniColors.Crimson,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                textDecoration = TextDecoration.Underline,
+                                modifier = Modifier
+                                    .clickable(enabled = !isBusy) {
+                                        viewModel.onEvent(LoginEvent.ToggleLegacyForm)
+                                    }
+                                    .padding(vertical = 4.dp)
+                            )
+                        }
+
+                        if (state.allowLegacyLogin && state.showLegacyForm) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            HorizontalDivider(color = Color.Black.copy(alpha = 0.2f), thickness = 2.dp)
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            Column(modifier = Modifier.fillMaxWidth()) {
                                 Text(
-                                    text = "ENTRAR",
+                                    text = "Usuario",
                                     color = TechniColors.Crimson,
-                                    fontWeight = FontWeight.Black,
+                                    fontWeight = FontWeight.ExtraBold,
                                     fontSize = 18.sp,
-                                    letterSpacing = 1.sp
+                                    modifier = Modifier.padding(bottom = 8.dp)
+                                )
+                                RetroTextField(
+                                    value = state.username,
+                                    onValueChange = { viewModel.onEvent(LoginEvent.UsernameChanged(it)) },
+                                    placeholder = "ej. admin",
+                                    enabled = !isBusy
                                 )
                             }
+
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "Contraseña",
+                                    color = TechniColors.Crimson,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 18.sp,
+                                    modifier = Modifier.padding(bottom = 8.dp)
+                                )
+                                RetroTextField(
+                                    value = state.password,
+                                    onValueChange = { viewModel.onEvent(LoginEvent.PasswordChanged(it)) },
+                                    placeholder = "••••••••",
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    enabled = !isBusy
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(24.dp))
+
+                            RetroPrimaryButton(
+                                text = "ENTRAR",
+                                loadingText = "INICIANDO SESIÓN...",
+                                isLoading = state.isLoading,
+                                enabled = !isBusy,
+                                onClick = {
+                                    viewModel.onEvent(
+                                        LoginEvent.Submit(onSuccess = {
+                                            navigator.replaceAll(SaleCreationScreen())
+                                        })
+                                    )
+                                }
+                            )
                         }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // Footer
                 Text(
                     text = "Ayurami mobile app",
                     color = Color.White.copy(alpha = 0.9f),
@@ -237,6 +278,74 @@ class LoginScreen : Screen {
                     letterSpacing = 1.sp
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun RetroPrimaryButton(
+    text: String,
+    loadingText: String,
+    isLoading: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val buttonColor = if (!enabled) {
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+    } else {
+        MaterialTheme.colorScheme.outline
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(60.dp)
+            .padding(bottom = 4.dp, end = 4.dp)
+            .drawBehind {
+                drawRoundRect(
+                    color = Color.Black,
+                    topLeft = Offset(4.dp.toPx(), 4.dp.toPx()),
+                    size = this.size,
+                    cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx())
+                )
+            }
+            .border(
+                width = 4.dp,
+                color = Color.Black,
+                shape = RoundedCornerShape(16.dp)
+            )
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                color = buttonColor,
+                shape = RoundedCornerShape(16.dp)
+            )
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (isLoading) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    color = TechniColors.Crimson,
+                    modifier = Modifier.size(22.dp),
+                    strokeWidth = 3.dp
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = loadingText,
+                    color = TechniColors.Crimson,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 15.sp
+                )
+            }
+        } else {
+            Text(
+                text = text,
+                color = TechniColors.Crimson,
+                fontWeight = FontWeight.Black,
+                fontSize = 16.sp,
+                letterSpacing = 1.sp,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
@@ -267,7 +376,7 @@ fun RetroTextField(
                     .fillMaxWidth()
                     .height(56.dp)
                     .border(4.dp, Color.Black, RoundedCornerShape(16.dp))
-                    .background(Color(0xFFFFFDD0), RoundedCornerShape(16.dp)) // Cream
+                    .background(Color(0xFFFFFDD0), RoundedCornerShape(16.dp))
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.CenterStart
             ) {

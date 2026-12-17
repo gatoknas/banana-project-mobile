@@ -7,6 +7,7 @@ import org.banana.project.data.network.BananaApi
 import org.banana.project.data.network.models.CategoryDto
 import org.banana.project.data.network.models.LoginRequest
 import org.banana.project.data.network.models.LoginResponse
+import org.banana.project.data.network.models.MeResponse
 import org.banana.project.data.network.models.ProductDto
 import org.banana.project.data.network.models.RefreshRequest
 import org.banana.project.data.network.models.SaleRequestDto
@@ -30,6 +31,9 @@ class ProductCatalogSyncTest {
             throw NotImplementedError("Not needed for this test")
 
         override fun refreshToken(request: RefreshRequest): Call<LoginResponse> =
+            throw NotImplementedError("Not needed for this test")
+
+        override suspend fun getMe(): MeResponse =
             throw NotImplementedError("Not needed for this test")
 
         override suspend fun getProducts(): List<ProductDto> {

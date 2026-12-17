@@ -18,3 +18,15 @@ data class LoginResponse(
 data class RefreshRequest(
     val refreshToken: String
 )
+
+@Serializable
+data class MeResponse(
+    val id: Long,
+    val fullName: String,
+    val username: String,
+    val email: String? = null,
+    val role: String,
+    val isActive: Boolean = true,
+    val externalSub: String? = null,
+    val authProvider: String = "legacy"
+)

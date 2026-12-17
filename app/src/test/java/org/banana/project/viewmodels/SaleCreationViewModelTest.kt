@@ -96,9 +96,13 @@ class SaleCreationViewModelTest {
     class MockAuthRepository : AuthRepository {
         var user: User? = User("1", "cashier", "Cajero", "Vendedor")
         override suspend fun login(username: String, password: String): Result<Unit> = Result.success(Unit)
+        override suspend fun completeOidcLogin(accessToken: String, refreshToken: String?, authStateJson: String?): Result<User> =
+            user?.let { Result.success(it) } ?: Result.failure(IllegalStateException("no user"))
         override fun logout() {}
         override fun getAccessToken(): String? = null
         override fun getRefreshToken(): String? = null
+        override fun getAuthProvider(): String = "oidc"
+        override fun hasOfflineSession(): Boolean = user != null
         override fun getCurrentUser(): User? = user
     }
 

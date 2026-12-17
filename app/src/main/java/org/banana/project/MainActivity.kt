@@ -55,15 +55,20 @@ class MainActivity : ComponentActivity() {
         setContent {
             val windowSizeClass = calculateWindowSizeClass(this)
             var currentTheme by remember { mutableStateOf(ThemeMode.LIGHT) }
-            val currentUser = remember { authRepository.getCurrentUser() }
+            val initialScreen = remember {
+                if (authRepository.hasOfflineSession()) SaleCreationScreen() else LoginScreen()
+            }
 
             BananaProjectTheme(themeMode = currentTheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    Navigator(screen = LoginScreen()) { navigator ->
+                    Navigator(screen = initialScreen) { navigator ->
                         val isLogin = navigator.lastItem is LoginScreen
+                        val currentUser = remember(navigator.lastItem) {
+                            authRepository.getCurrentUser()
+                        }
                         val containerModifier = if (isLogin) {
                             Modifier.fillMaxSize()
                         } else {
