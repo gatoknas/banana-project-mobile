@@ -5,60 +5,17 @@ description: Mandatory issue-first / branch-first / PR-first workflow for all no
 
 # GitHub Projects, Branching & Issue Tracking Rule (Android Mobile)
 
-## Mandate
-All non-trivial feature implementations, bug fixes, architectural spikes, and epic roadmaps must be tied to GitHub Project #6 ([Projects Board #6](https://github.com/users/gatoknas/projects/6)), which serves as the **Single Unified Board** for the Banana Project ecosystem (`banana-project-go-api`, `banana-project-web`, `banana-project-mobile`, `banana-project-bruno-collection`).
+All non-trivial features, bug fixes, architectural spikes, and tooling changes must be tracked on [Projects Board #6](https://github.com/users/gatoknas/projects/6) with label `repo:mobile`. Load the `github-project-manager` skill for full Kanban details and multi-repo workflows.
 
-## Rules & Quality Gates
+## Mandatory 3-Gate Lifecycle
 
-### Gate 1: Issue-First Approval Protocol (MANDATORY)
-1. **Formulation**: Groom requirements, UI specifications, and technical scope into user stories.
-2. **Issue Creation on GitHub**: Create GitHub issues in the respective repository, apply the repository label (`repo:mobile`), and link them to Project #6 with status `Ready` / `Todo`.
-3. **URL Presentation & Approval Gate**: Display the complete list of clickable GitHub Issue URLs in the chat. **STOP and wait for explicit user approval before writing any code.**
-
-### Gate 2: Branch-First Creation & Checkout (MANDATORY)
-1. **Trigger**: Occurs immediately after receiving user approval and before modifying any files.
-2. **Selective Repository Rule**: Only create a branch if this repository requires code modifications.
-3. **Pull Latest from Main**:
-   ```bash
-   git checkout main
-   git pull origin main
-   ```
-4. **Branch Naming Standard**: `<issue-number>-<slugified-issue-purpose>` (e.g. `25-revenue-dashboard-card-compose`).
-5. **Checkout**:
-   ```bash
-   git checkout -b <issue-number>-<slugified-issue-purpose>
-   ```
-6. **Card Status**: Move the corresponding card on Project #6 to `In Progress`.
-7. **Verification**: Verify `git branch --show-current` confirms you are on the issue branch before modifying source files.
-
-### Gate 3: Pull Request Creation & Review (MANDATORY)
-1. **Trigger**: Occurs once code implementation and tests are complete and committed to the issue branch.
-2. **Push to Remote**:
-   ```bash
-   git push -u origin <issue-number>-<slugified-issue-purpose>
-   ```
-3. **Mandatory PR Template Content**:
-   - **Title**: `feat(mobile): #<issue> - <purpose>`
-   - **Linked Issue**: `Closes #<issue>`
-   - **Scope of Changes**: Android architecture, Jetpack Compose UI, state management, and API integration.
-   - **List of Files Affected**: Table of new and modified Kotlin/resource files.
-   - **Evidence of Unit Tests Passing**: Android JUnit/Compose test logs with 0 failures (`./gradlew testDebugUnitTest`).
-   - **Coverage Report**: Test coverage summary.
-   - **Security Audit**: Confirmation that `python scripts/secret_scanner.py` passed with 0 detected secrets or keystores.
-4. **Board Update**: Transition card on Project #6 from `In Progress` to **`In Review`**.
-5. **Presentation**: Display clickable PR URLs in chat and pause for user code review and merge.
-6. **Completion**: Once merged into `main`, GitHub closes the issue and the card transitions to **`Done`**.
-
----
-
-## Repository Label Mandate
-Every card on Project #6 must have its corresponding repository label:
-- `repo:mobile` for Android mobile tasks
-- `repo:api` for Go backend tasks
-- `repo:web` for Vue.js frontend tasks
-- `repo:bruno` for Bruno API collection tasks
-
----
+1. **Gate 1 — Issue-First Approval:** Create the GitHub issue with label `repo:mobile`, link it to Project #6 (`Ready`), display the clickable issue URL(s) in chat, and **STOP until the user explicitly approves**. Never modify repo files before approval.
+2. **Gate 2 — Branch-First Checkout:** After approval, sync `main` (`git checkout main && git pull origin main`), checkout `<issue-number>-<slugified-purpose>`, move the Project #6 card to `In progress`, and verify `git branch --show-current` before editing files.
+3. **Gate 3 — Pull Request & Review:** After `./gradlew testDebugUnitTest --no-daemon` and `python scripts/secret_scanner.py` pass, push the branch and open a PR containing:
+   - Title `<type>(mobile): #<issue> - <purpose>` and `Closes #<issue>`
+   - Scope of changes, table of affected files, unit test output (0 failures), and secret-scan confirmation
+   - Move the Project #6 card to `In review`, display clickable PR URL(s), and wait for user review/merge.
 
 ## Secret Prevention
-- Never embed signing keystores, passwords, or tokens in issues, PRs, or code. Follow the [secret-prevention rule](file:///c:/Users/danie/Documents/SourceCode/banana-project/banana-project-mobile/.agents/rules/secret-prevention.md).
+
+Never paste keystores, passwords, tokens, or `local.properties` contents into issues, PRs, or commits (see [secret-prevention.md](file:///c:/Users/danie/Documents/SourceCode/banana-project/banana-project-mobile/.agents/rules/secret-prevention.md)).

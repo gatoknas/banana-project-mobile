@@ -1,18 +1,10 @@
 ---
 trigger: always_on
+description: Prevent signing keystores, local.properties, credentials, and hardcoded secrets from being committed or exposed.
 ---
 
 # Sensitive Data & Secret Prevention (Android Mobile)
 
-## Mandate
-Never commit signing keystores, passwords, private keys, `local.properties`, or unmasked backend secrets into the Android repository.
-
-## Rules & Best Practices
-
-1. **Android Secrets & Keystores**:
-   - `local.properties`, `*.keystore`, `*.jks`, and `google-services.json` must remain untracked and in `.gitignore`.
-   - Never hardcode API keys or OAuth secrets in `BuildConfig`, strings.xml, or Kotlin source files. Use Gradle build parameters or local environment properties.
-
-2. **Pre-Commit Verification**:
-   - `scripts/secret_scanner.py` runs before commits to verify no keystores, properties, or private keys are staged.
-   - If a violation is caught, unstage using `git restore --staged <file>`.
+- **Zero hardcoded credentials:** Never embed API keys, OAuth secrets, passwords, or private keys in Kotlin sources, `BuildConfig`, XML resources, issues, or PRs.
+- **Forbidden local files:** Keep `local.properties`, `*.keystore`, `*.jks`, `google-services.json`, and real `.env*` files git-ignored and unread by agents.
+- **Deterministic enforcement:** Secret scanning runs via `scripts/secret_scanner.py` in pre-commit (`lefthook`) and agent `PreToolUse` hooks/plugins. If blocked, unstage with `git restore --staged <file>` and remove the secret.
