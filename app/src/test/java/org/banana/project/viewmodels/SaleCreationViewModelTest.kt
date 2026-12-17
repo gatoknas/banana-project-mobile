@@ -26,6 +26,7 @@ import org.banana.project.services.SaleService
 import org.banana.project.viewmodels.SaleCreationViewModel.SaleCreationEvent
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -376,6 +377,107 @@ class SaleCreationViewModelTest {
                 tc.expectedCatalogSize,
                 viewModel.catalog.value.size
             )
+        }
+    }
+
+    @Test
+    fun `manual product addition, clear items, quantity updates, and undo TDT scenarios`() {
+        data class ExpectedLine(
+            val productId: Long?,
+            val quantity: Int
+        )
+
+        data class RecoveryTestCase(
+            val name: String,
+            val runScenario: (SaleCreationViewModel) -> Unit,
+            val expectedLines: List<ExpectedLine>,
+            val expectedCanUndo: Boolean
+        )
+
+        val testCases = listOf(
+            RecoveryTestCase(
+                name = "Add manual product creates matched line and enables undo",
+                runScenario = { vm ->
+                    vm.onEvent(SaleCreationEvent.AddManualProduct(appleProduct, quantity = 2))
+                },
+                expectedLines = listOf(ExpectedLine(1L, 2)),
+                expectedCanUndo = true
+            ),
+            RecoveryTestCase(
+                name = "Adding same manual product twice merges quantity",
+                runScenario = { vm ->
+                    vm.onEvent(SaleCreationEvent.AddManualProduct(appleProduct, quantity = 1))
+                    vm.onEvent(SaleCreationEvent.AddManualProduct(appleProduct, quantity = 3))
+                },
+                expectedLines = listOf(ExpectedLine(1L, 4)),
+                expectedCanUndo = true
+            ),
+            RecoveryTestCase(
+                name = "Undo after ClearItems restores full ticket list",
+                runScenario = { vm ->
+                    vm.onEvent(SaleCreationEvent.AddManualProduct(appleProduct, quantity = 2))
+                    vm.onEvent(SaleCreationEvent.AddManualProduct(bananaProduct, quantity = 3))
+                    vm.onEvent(SaleCreationEvent.ClearItems)
+                    vm.onEvent(SaleCreationEvent.UndoLastChange)
+                },
+                expectedLines = listOf(ExpectedLine(1L, 2), ExpectedLine(2L, 3)),
+                expectedCanUndo = true
+            ),
+            RecoveryTestCase(
+                name = "Undo after inline quantity update restores previous quantity",
+                runScenario = { vm ->
+                    vm.onEvent(SaleCreationEvent.AddManualProduct(bananaProduct, quantity = 3))
+                    val current = vm.parsedItems.value.first()
+                    vm.onEvent(SaleCreationEvent.UpdateItemQuantity(current, 4))
+                    vm.onEvent(SaleCreationEvent.UndoLastChange)
+                },
+                expectedLines = listOf(ExpectedLine(2L, 3)),
+                expectedCanUndo = true
+            ),
+            RecoveryTestCase(
+                name = "Undo all steps returns to empty list and disables canUndo",
+                runScenario = { vm ->
+                    vm.onEvent(SaleCreationEvent.AddManualProduct(appleProduct, quantity = 1))
+                    vm.onEvent(SaleCreationEvent.UndoLastChange)
+                },
+                expectedLines = emptyList(),
+                expectedCanUndo = false
+            ),
+            RecoveryTestCase(
+                name = "Successful sale submission clears undo history",
+                runScenario = { vm ->
+                    vm.onEvent(SaleCreationEvent.AddManualProduct(appleProduct, quantity = 2))
+                    vm.onEvent(SaleCreationEvent.SubmitSale("Cash"))
+                    testDispatcher.scheduler.advanceUntilIdle()
+                    // Undo after completed sale must be a no-op
+                    vm.onEvent(SaleCreationEvent.UndoLastChange)
+                },
+                expectedLines = emptyList(),
+                expectedCanUndo = false
+            )
+        )
+
+        testCases.forEach { tc ->
+            viewModel = SaleCreationViewModel(
+                parseAndMatchSpeechUseCase,
+                fakeCatalogSyncer,
+                GetProductCatalogUseCase(mockProductRepository),
+                RegisterSaleUseCase(mockSaleRemoteRepository, mockSaleService, mockAuthRepository)
+            )
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            tc.runScenario(viewModel)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            val actualLines = viewModel.parsedItems.value.map {
+                ExpectedLine(it.matchedProduct?.id, it.quantity)
+            }
+            assertEquals("Failed scenario: ${tc.name} (lines)", tc.expectedLines, actualLines)
+            if (tc.expectedCanUndo) {
+                assertTrue("Failed scenario: ${tc.name} (expected canUndo=true)", viewModel.canUndo.value)
+            } else {
+                assertFalse("Failed scenario: ${tc.name} (expected canUndo=false)", viewModel.canUndo.value)
+            }
         }
     }
 }

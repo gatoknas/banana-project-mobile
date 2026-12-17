@@ -54,7 +54,7 @@ fun RetroMenuItem(
                 .background(MaterialTheme.colorScheme.tertiary, shape = RoundedCornerShape(12.dp))
                 .border(2.dp, borderColor, shape = RoundedCornerShape(12.dp))
                 .clickable { onClick() }
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 7.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -71,7 +71,7 @@ fun RetroMenuItem(
     } else {
         Text(
             modifier = modifier
-                .padding(vertical = 10.dp, horizontal = 8.dp)
+                .padding(vertical = 7.dp, horizontal = 8.dp)
                 .clickable { onClick() },
             text = text,
             color = MaterialTheme.colorScheme.onPrimary,

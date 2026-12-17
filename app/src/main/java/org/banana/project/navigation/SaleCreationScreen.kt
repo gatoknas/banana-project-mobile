@@ -2,33 +2,33 @@ package org.banana.project.navigation
 
 import android.Manifest
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import org.banana.project.utils.AppLogger
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,33 +42,31 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cafe.adriel.voyager.core.screen.Screen
-import android.content.res.Configuration
-import org.banana.project.viewmodels.SaleCreationViewModel
 import org.banana.project.ui.components.MicrophoneAndStatus
 import org.banana.project.ui.components.ParsedResultsTable
-import org.banana.project.ui.theme.retroOutline
-import org.banana.project.ui.theme.retroShadow
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
+import org.banana.project.ui.components.ProductCatalogPickerSheet
+import org.banana.project.ui.theme.LedgerMono
+import org.banana.project.utils.AppLogger
 import org.banana.project.utils.CurrencyFormatter
+import org.banana.project.viewmodels.SaleCreationViewModel
 
-class SaleCreationScreen() : Screen {
+class SaleCreationScreen : Screen {
 
     @Composable
     override fun Content() {
@@ -76,21 +74,23 @@ class SaleCreationScreen() : Screen {
         val parsedItems by viewModel.parsedItems.collectAsStateWithLifecycle()
         val catalog by viewModel.catalog.collectAsStateWithLifecycle()
         val mergedKeys by viewModel.mergedItemKeys.collectAsStateWithLifecycle()
+        val canUndo by viewModel.canUndo.collectAsStateWithLifecycle()
         val isSubmitting by viewModel.isSubmitting.collectAsStateWithLifecycle()
         val submitResult by viewModel.submitResult.collectAsStateWithLifecycle()
-        
+
         val context = LocalContext.current
-        val defaultMessage = "Presione y mantenga el micrófono para hablar"
+        val defaultMessage = "Mantén presionado el micrófono para hablar"
         var recognizedText by remember { mutableStateOf(defaultMessage) }
         var isRecording by remember { mutableStateOf(false) }
         var errorMessage by remember { mutableStateOf<String?>(null) }
         var hasPermission by remember { mutableStateOf(false) }
         var showConfirmDialog by remember { mutableStateOf(false) }
+        var showManualCatalogSheet by remember { mutableStateOf(false) }
+        var manualSearchQuery by remember { mutableStateOf("") }
 
         var speechRecognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
         val snackbarHostState = remember { SnackbarHostState() }
-        
-        // Handle submit result → show snackbar
+
         LaunchedEffect(submitResult) {
             when (val result = submitResult) {
                 is SaleCreationViewModel.SubmitResult.Success -> {
@@ -102,6 +102,7 @@ class SaleCreationScreen() : Screen {
                     viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.ClearSubmitResult)
                 }
                 is SaleCreationViewModel.SubmitResult.SavedOffline -> {
+                    recognizedText = defaultMessage
                     snackbarHostState.showSnackbar(
                         message = "Venta guardada localmente; se sincronizará cuando haya conexión.",
                         duration = SnackbarDuration.Long
@@ -124,7 +125,7 @@ class SaleCreationScreen() : Screen {
             onResult = { isGranted ->
                 hasPermission = isGranted
                 if (!isGranted) {
-                    errorMessage = "Microphone permission is required for voice input"
+                    errorMessage = "Se requiere permiso de micrófono para usar voz"
                 }
             }
         )
@@ -136,7 +137,7 @@ class SaleCreationScreen() : Screen {
         DisposableEffect(Unit) {
             val listener = object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
-                    recognizedText = "Listening..."
+                    recognizedText = "Escuchando..."
                     errorMessage = null
                 }
                 override fun onBeginningOfSpeech() {}
@@ -194,12 +195,29 @@ class SaleCreationScreen() : Screen {
             }
         }
 
-        // Confirmation dialog
+        // Manual product addition catalog sheet (fallback for noisy POS conditions)
+        if (showManualCatalogSheet) {
+            ProductCatalogPickerSheet(
+                title = "Agregar producto manualmente",
+                subtitle = "Toca un producto del catálogo para sumarlo a la venta",
+                query = manualSearchQuery,
+                onQueryChange = { manualSearchQuery = it },
+                availableProducts = catalog,
+                onProductPicked = { product ->
+                    viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.AddManualProduct(product))
+                    showManualCatalogSheet = false
+                },
+                onDismiss = { showManualCatalogSheet = false }
+            )
+        }
+
+        // Sale payment & confirmation dialog
         if (showConfirmDialog) {
             val totalAmount = parsedItems.sumOf {
                 (it.matchedProduct?.sellPrice ?: 0.0) * it.quantity
             }
             val itemCount = parsedItems.size
+            val totalUnits = parsedItems.sumOf { it.quantity }
             val hasUnmatched = viewModel.hasUnmatchedItems
             var selectedPaymentMethod by remember { mutableStateOf("Cash") }
 
@@ -216,40 +234,41 @@ class SaleCreationScreen() : Screen {
                 title = {
                     Text(
                         if (hasUnmatched) "No se puede registrar" else "Confirmar venta",
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Black
                     )
                 },
                 text = {
                     if (hasUnmatched) {
                         Column {
-                            Text("Hay productos sin identificar en la lista. Elimínalos antes de registrar la venta:")
+                            Text("Hay productos sin identificar en la lista. Vincúlalos tocándolos en la tabla o elimínalos antes de registrar la venta:")
                             Spacer(modifier = Modifier.height(8.dp))
                             viewModel.unmatchedItemNames.forEach { name ->
                                 Text(
                                     "• $name",
                                     color = MaterialTheme.colorScheme.error,
-                                    fontWeight = FontWeight.Medium
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
                     } else {
                         Column {
-                            Text("¿Deseas registrar esta venta?")
+                            Text("¿Deseas confirmar y registrar esta venta?")
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                "$itemCount producto${if (itemCount != 1) "s" else ""}",
-                                fontWeight = FontWeight.Medium
+                                "$itemCount ${if (itemCount == 1) "producto" else "productos"} ($totalUnits unds)",
+                                fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                "Total: ${CurrencyFormatter.formatCop(totalAmount)}",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp,
+                                text = "Total: ${CurrencyFormatter.formatCop(totalAmount)}",
+                                fontFamily = LedgerMono,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 22.sp,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
                                 "Método de pago",
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
                             )
                             Spacer(modifier = Modifier.height(8.dp))
@@ -262,7 +281,7 @@ class SaleCreationScreen() : Screen {
                                     FilterChip(
                                         selected = selectedPaymentMethod == value,
                                         onClick = { selectedPaymentMethod = value },
-                                        label = { Text(label, fontSize = 12.sp) }
+                                        label = { Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
                                     )
                                 }
                             }
@@ -281,73 +300,53 @@ class SaleCreationScreen() : Screen {
                                 contentColor = MaterialTheme.colorScheme.onSecondary
                             )
                         ) {
-                            Text("Registrar")
+                            Text("Confirmar Cobro", fontWeight = FontWeight.Bold)
                         }
                     }
                 },
                 dismissButton = {
                     OutlinedButton(onClick = { showConfirmDialog = false }) {
-                        Text(if (hasUnmatched) "Entendido" else "Cancelar")
+                        Text(if (hasUnmatched) "Entendido" else "Cancelar", fontWeight = FontWeight.Bold)
                     }
                 }
             )
         }
 
-        val configuration = LocalConfiguration.current
-        val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val onMicPressStart: () -> Unit = {
+            AppLogger.d("Microphone button pressed")
+            if (hasPermission) {
+                try {
+                    isRecording = true
+                    errorMessage = null
+                    speechRecognizer?.startListening(speechIntent)
+                } catch (e: Exception) {
+                    AppLogger.e("Error starting speech recognition", e)
+                    errorMessage = "Error al iniciar micrófono: ${e.localizedMessage}"
+                    isRecording = false
+                }
+            } else {
+                errorMessage = "Concede permiso de micrófono primero"
+            }
+        }
 
-        // Shared submit button composable
-        val submitButton: @Composable () -> Unit = {
-            val shadowColor = MaterialTheme.colorScheme.retroShadow
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Button(
-                    onClick = { showConfirmDialog = true },
-                    modifier = Modifier
-                        .fillMaxWidth(0.8f)
-                        .height(54.dp)
-                        .padding(bottom = 6.dp, end = 6.dp) // Leave spacing for the drawn shadow
-                        .drawBehind {
-                            drawRoundRect(
-                                color = shadowColor,
-                                topLeft = Offset(6.dp.toPx(), 6.dp.toPx()),
-                                size = this.size,
-                                cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
-                            )
-                        },
-                    enabled = parsedItems.isNotEmpty() && !isSubmitting,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.tertiary,
-                        contentColor = MaterialTheme.colorScheme.onTertiary,
-                        disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-                    ),
-                    border = androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.retroOutline)
-                ) {
-                    if (isSubmitting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(24.dp),
-                            color = MaterialTheme.colorScheme.onTertiary,
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text("Registrando...", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Registrar Venta", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    }
+        val onMicPressEnd: () -> Unit = {
+            AppLogger.d("Microphone button released")
+            if (isRecording) {
+                try {
+                    isRecording = false
+                    speechRecognizer?.stopListening()
+                } catch (e: Exception) {
+                    AppLogger.e("Error stopping speech recognition", e)
+                    errorMessage = "Error al detener micrófono: ${e.localizedMessage}"
                 }
             }
         }
 
+        val configuration = LocalConfiguration.current
+        val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
         Scaffold(
+            containerColor = Color.Transparent,
             snackbarHost = {
                 SnackbarHost(hostState = snackbarHostState) { data ->
                     Snackbar(
@@ -360,141 +359,144 @@ class SaleCreationScreen() : Screen {
             }
         ) { paddingValues ->
             if (isLandscape) {
+                // Optimized 33% Voice / 67% Full-Height Ticket POS Grid for 1280x800 (16:10) tablets
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(paddingValues)
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceEvenly
+                        .padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Left Column: Mic and Text
+                    // Left Zone (33%): Voice + Transcript + Deshacer / + Manual
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier.weight(1f)
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .weight(0.33f)
+                            .fillMaxHeight()
+                            .padding(bottom = 8.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color.Black.copy(alpha = 0.14f))
+                            .border(
+                                width = 1.5.dp,
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(20.dp)
+                            )
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
                     ) {
                         MicrophoneAndStatus(
                             isRecording = isRecording,
                             hasPermission = hasPermission,
                             recognizedText = recognizedText,
                             errorMessage = errorMessage,
-                            onPressStart = {
-                                AppLogger.d("Microphone button pressed")
-                                if (hasPermission) {
-                                    try {
-                                        isRecording = true
-                                        errorMessage = null
-                                        speechRecognizer?.startListening(speechIntent)
-                                    } catch (e: Exception) {
-                                        AppLogger.e("Error starting speech recognition", e)
-                                        errorMessage = "Failed to start microphone: ${e.localizedMessage}"
-                                        isRecording = false
-                                    }
-                                } else {
-                                    errorMessage = "Please grant microphone permission first"
-                                }
+                            onPressStart = onMicPressStart,
+                            onPressEnd = onMicPressEnd,
+                            canUndo = canUndo,
+                            onUndoClick = {
+                                viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.UndoLastChange)
                             },
-                            onPressEnd = {
-                                AppLogger.d("Microphone button released")
-                                if (isRecording) {
-                                    try {
-                                        isRecording = false
-                                        speechRecognizer?.stopListening()
-                                    } catch (e: Exception) {
-                                        AppLogger.e("Error stopping speech recognition", e)
-                                        errorMessage = "Failed to stop microphone: ${e.localizedMessage}"
-                                    }
-                                }
-                            }
+                            onManualAddClick = {
+                                manualSearchQuery = ""
+                                showManualCatalogSheet = true
+                            },
+                            fillHeight = true
                         )
                     }
 
-                    // Right Column: Table + Submit Button
-                    if (parsedItems.isNotEmpty()) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(start = 16.dp)
-                        ) {
-                            Box(modifier = Modifier.weight(1f)) {
-                                ParsedResultsTable(
-                                    items = parsedItems,
-                                    availableProducts = catalog,
-                                    onItemRemoved = { viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.RemoveItem(it)) },
-                                    onQuantityChanged = { item, newQty -> viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.UpdateItemQuantity(item, newQty)) },
-                                    onProductSelected = { item, product -> viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.SelectProduct(item, product)) },
-                                    onProductMatchCleared = { item -> viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.ClearProductMatch(item)) },
-                                    mergedItemKeys = mergedKeys,
-                                    onMergedAnimationComplete = { viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.ClearMergedKeys) }
-                                )
+                    // Right Zone (67%): Always-visible, full-height order ticket with docked footer
+                    Box(
+                        modifier = Modifier
+                            .weight(0.67f)
+                            .fillMaxHeight()
+                    ) {
+                        ParsedResultsTable(
+                            items = parsedItems,
+                            availableProducts = catalog,
+                            onItemRemoved = {
+                                viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.RemoveItem(it))
+                            },
+                            onQuantityChanged = { item, newQty ->
+                                viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.UpdateItemQuantity(item, newQty))
+                            },
+                            onProductSelected = { item, product ->
+                                viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.SelectProduct(item, product))
+                            },
+                            onProductMatchCleared = { item ->
+                                viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.ClearProductMatch(item))
+                            },
+                            onClearAllConfirmed = {
+                                recognizedText = defaultMessage
+                                viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.ClearItems)
+                            },
+                            onSubmitClick = { showConfirmDialog = true },
+                            isSubmitting = isSubmitting,
+                            mergedItemKeys = mergedKeys,
+                            onMergedAnimationComplete = {
+                                viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.ClearMergedKeys)
                             }
-                            Spacer(modifier = Modifier.height(12.dp))
-                            submitButton()
-                        }
+                        )
                     }
                 }
             } else {
-                // Portrait
+                // Portrait phone/tablet fallback
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(paddingValues)
-                        .padding(16.dp),
+                        .padding(top = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     MicrophoneAndStatus(
                         isRecording = isRecording,
                         hasPermission = hasPermission,
                         recognizedText = recognizedText,
                         errorMessage = errorMessage,
-                        onPressStart = {
-                            AppLogger.d("Microphone button pressed")
-                            if (hasPermission) {
-                                try {
-                                    isRecording = true
-                                    errorMessage = null
-                                    speechRecognizer?.startListening(speechIntent)
-                                } catch (e: Exception) {
-                                    AppLogger.e("Error starting speech recognition", e)
-                                    errorMessage = "Failed to start microphone: ${e.localizedMessage}"
-                                    isRecording = false
-                                }
-                            } else {
-                                errorMessage = "Please grant microphone permission first"
-                            }
+                        onPressStart = onMicPressStart,
+                        onPressEnd = onMicPressEnd,
+                        canUndo = canUndo,
+                        onUndoClick = {
+                            viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.UndoLastChange)
                         },
-                        onPressEnd = {
-                            AppLogger.d("Microphone button released")
-                            if (isRecording) {
-                                try {
-                                    isRecording = false
-                                    speechRecognizer?.stopListening()
-                                } catch (e: Exception) {
-                                    AppLogger.e("Error stopping speech recognition", e)
-                                    errorMessage = "Failed to stop microphone: ${e.localizedMessage}"
-                                }
-                            }
-                        }
+                        onManualAddClick = {
+                            manualSearchQuery = ""
+                            showManualCatalogSheet = true
+                        },
+                        compactMode = true
                     )
 
-                    if (parsedItems.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(24.dp))
-                        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                            ParsedResultsTable(
-                                items = parsedItems,
-                                availableProducts = catalog,
-                                onItemRemoved = { viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.RemoveItem(it)) },
-                                onQuantityChanged = { item, newQty -> viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.UpdateItemQuantity(item, newQty)) },
-                                onProductSelected = { item, product -> viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.SelectProduct(item, product)) },
-                                onProductMatchCleared = { item -> viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.ClearProductMatch(item)) },
-                                mergedItemKeys = mergedKeys,
-                                onMergedAnimationComplete = { viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.ClearMergedKeys) }
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        submitButton()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        ParsedResultsTable(
+                            items = parsedItems,
+                            availableProducts = catalog,
+                            onItemRemoved = {
+                                viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.RemoveItem(it))
+                            },
+                            onQuantityChanged = { item, newQty ->
+                                viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.UpdateItemQuantity(item, newQty))
+                            },
+                            onProductSelected = { item, product ->
+                                viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.SelectProduct(item, product))
+                            },
+                            onProductMatchCleared = { item ->
+                                viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.ClearProductMatch(item))
+                            },
+                            onClearAllConfirmed = {
+                                recognizedText = defaultMessage
+                                viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.ClearItems)
+                            },
+                            onSubmitClick = { showConfirmDialog = true },
+                            isSubmitting = isSubmitting,
+                            mergedItemKeys = mergedKeys,
+                            onMergedAnimationComplete = {
+                                viewModel.onEvent(SaleCreationViewModel.SaleCreationEvent.ClearMergedKeys)
+                            }
+                        )
                     }
                 }
             }

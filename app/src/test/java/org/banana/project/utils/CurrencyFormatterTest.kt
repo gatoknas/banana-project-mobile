@@ -12,42 +12,52 @@ class CurrencyFormatterTest {
     )
 
     @Test
-    fun `formatCop formats amounts according to Colombian Peso standards`() {
+    fun `formatCop formats whole-peso amounts according to Colombian Peso standards`() {
         val testCases = listOf(
             TestCase(
                 name = "Standard product price 45000",
                 input = 45000.0,
-                expected = "$45.000,00"
+                expected = "$45.000"
+            ),
+            TestCase(
+                name = "POS sale total 5100",
+                input = 5100.0,
+                expected = "$5.100"
             ),
             TestCase(
                 name = "Standard product price 25000",
                 input = 25000.0,
-                expected = "$25.000,00"
+                expected = "$25.000"
             ),
             TestCase(
                 name = "Large amount one million",
                 input = 1000000.0,
-                expected = "$1.000.000,00"
+                expected = "$1.000.000"
             ),
             TestCase(
                 name = "Zero amount",
                 input = 0.0,
-                expected = "$0,00"
+                expected = "$0"
             ),
             TestCase(
-                name = "Amount with fractional cents",
+                name = "Fractional half-up rounding to whole peso",
                 input = 1234.50,
-                expected = "$1.234,50"
+                expected = "$1.235"
             ),
             TestCase(
-                name = "Small fractional amount",
+                name = "Fractional below half rounds down",
+                input = 1234.49,
+                expected = "$1.234"
+            ),
+            TestCase(
+                name = "Small fractional amount rounds to 1",
                 input = 0.99,
-                expected = "$0,99"
+                expected = "$1"
             ),
             TestCase(
-                name = "Rounding cents up",
+                name = "Rounding 99.999 up to 100",
                 input = 99.999,
-                expected = "$100,00"
+                expected = "$100"
             )
         )
 

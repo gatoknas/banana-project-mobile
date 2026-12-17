@@ -4,8 +4,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,15 +14,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -38,8 +41,6 @@ import coil.compose.AsyncImage
 import org.banana.project.R
 import org.banana.project.model.User
 import org.banana.project.ui.theme.TechniColors
-import org.banana.project.ui.theme.retroOutline
-import org.banana.project.ui.theme.retroShadow
 
 @Composable
 fun RetroHeader(
@@ -50,6 +51,42 @@ fun RetroHeader(
     onProductsClick: () -> Unit,
     onSellCreationClick: () -> Unit
 ) {
+    var showLogoutConfirm by remember { mutableStateOf(false) }
+
+    if (showLogoutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showLogoutConfirm = false },
+            title = {
+                Text(
+                    text = "¿Cerrar sesión?",
+                    fontWeight = FontWeight.Black
+                )
+            },
+            text = {
+                Text("¿Estás seguro de que deseas salir de la sesión actual del punto de venta?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showLogoutConfirm = false
+                        onLogout()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                ) {
+                    Text("Sí, salir", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showLogoutConfirm = false }) {
+                    Text("Cancelar", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
     RetroCard(
         backgroundColor = MaterialTheme.colorScheme.primary,
         borderColor = MaterialTheme.colorScheme.tertiary,
@@ -58,13 +95,13 @@ fun RetroHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Image(
                 painter = painterResource(id = R.drawable.ayurami_logo),
                 contentDescription = "Ayurami Logo",
-                modifier = Modifier.height(40.dp),
+                modifier = Modifier.height(34.dp),
                 contentScale = ContentScale.Fit
             )
 
@@ -87,7 +124,7 @@ fun RetroHeader(
                     Text(
                         text = user.name,
                         color = MaterialTheme.colorScheme.onPrimary,
-                        fontSize = 14.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Black,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -95,58 +132,49 @@ fun RetroHeader(
                     Text(
                         text = user.role,
                         color = TechniColors.Goldenrod,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 AsyncImage(
                     model = user.avatar,
                     contentDescription = "Avatar",
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surface)
                         .border(2.dp, Color.Black, CircleShape)
                         .padding(2.dp),
                     contentScale = ContentScale.Crop
                 )
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
             }
 
-            SalirButton(onClick = onLogout)
+            SalirButton(onClick = { showLogoutConfirm = true })
         }
     }
 }
 
 @Composable
 private fun SalirButton(onClick: () -> Unit) {
-    val shadowColor = MaterialTheme.colorScheme.retroShadow
-    val borderColor = MaterialTheme.colorScheme.retroOutline
-    Box(
+    val outlineColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.5f)
+    Row(
         modifier = Modifier
-            .padding(bottom = 4.dp, end = 4.dp)
-            .drawBehind {
-                drawRoundRect(
-                    color = shadowColor,
-                    topLeft = Offset(4.dp.toPx(), 4.dp.toPx()),
-                    size = this.size,
-                    cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
-                )
-            }
-            .background(MaterialTheme.colorScheme.tertiary, shape = RoundedCornerShape(10.dp))
-            .border(2.dp, borderColor, shape = RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.Black.copy(alpha = 0.22f), shape = RoundedCornerShape(10.dp))
+            .border(1.5.dp, outlineColor, shape = RoundedCornerShape(10.dp))
             .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = "Salir",
-            color = MaterialTheme.colorScheme.onTertiary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Black,
+            color = MaterialTheme.colorScheme.onPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.ExtraBold,
             maxLines = 1
         )
     }
