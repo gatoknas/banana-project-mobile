@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
                                 .background(color = MaterialTheme.colorScheme.background)
                                 .fillMaxSize()
                                 .padding(WindowInsets.systemBars.asPaddingValues())
-                                .padding(16.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
                         }
                         Column(
                             modifier = containerModifier
@@ -104,7 +104,9 @@ class MainActivity : ComponentActivity() {
                                         navigator.replaceAll(ProductCatalogScreen())
                                     },
                                     onSellCreationClick = {
-                                        navigator.push(SaleCreationScreen())
+                                        if (navigator.lastItem !is SaleCreationScreen) {
+                                            navigator.replaceAll(SaleCreationScreen())
+                                        }
                                     }
                                 )
                             }

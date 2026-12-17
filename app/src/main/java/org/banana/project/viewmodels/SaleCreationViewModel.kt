@@ -1,11 +1,11 @@
 package org.banana.project.viewmodels
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import org.banana.project.data.CatalogSyncer
 import org.banana.project.domain.usecase.GetProductCatalogUseCase
@@ -26,6 +26,10 @@ class SaleCreationViewModel @Inject constructor(
     private val getProductCatalogUseCase: GetProductCatalogUseCase,
     private val registerSaleUseCase: RegisterSaleUseCase
 ) : ViewModel() {
+
+    private companion object {
+        const val MAX_UNDO_HISTORY = 15
+    }
 
     private val _catalog = MutableStateFlow<List<Product>>(emptyList())
 
@@ -49,6 +53,10 @@ class SaleCreationViewModel @Inject constructor(
     private val _mergedItemKeys = MutableStateFlow<Set<String>>(emptySet())
     val mergedItemKeys: StateFlow<Set<String>> = _mergedItemKeys.asStateFlow()
 
+    private val undoHistory = ArrayDeque<List<ParsedSaleItem>>()
+    private val _canUndo = MutableStateFlow(false)
+    val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
+
     private val _isSubmitting = MutableStateFlow(false)
     val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()
 
@@ -63,11 +71,13 @@ class SaleCreationViewModel @Inject constructor(
 
     sealed class SaleCreationEvent {
         data class ParseSpeech(val texts: List<String>) : SaleCreationEvent()
+        data class AddManualProduct(val product: Product, val quantity: Int = 1) : SaleCreationEvent()
         data class RemoveItem(val item: ParsedSaleItem) : SaleCreationEvent()
         data class UpdateItemQuantity(val item: ParsedSaleItem, val newQuantity: Int) : SaleCreationEvent()
         data class SelectProduct(val item: ParsedSaleItem, val product: Product) : SaleCreationEvent()
         data class ClearProductMatch(val item: ParsedSaleItem) : SaleCreationEvent()
         data class SubmitSale(val paymentMethod: String) : SaleCreationEvent()
+        object UndoLastChange : SaleCreationEvent()
         object ClearSubmitResult : SaleCreationEvent()
         object ClearItems : SaleCreationEvent()
         object ClearMergedKeys : SaleCreationEvent()
@@ -93,32 +103,75 @@ class SaleCreationViewModel @Inject constructor(
     fun onEvent(event: SaleCreationEvent) {
         when (event) {
             is SaleCreationEvent.ParseSpeech -> parseSpeechInput(event.texts)
+            is SaleCreationEvent.AddManualProduct -> addManualProduct(event.product, event.quantity)
             is SaleCreationEvent.RemoveItem -> removeItem(event.item)
             is SaleCreationEvent.UpdateItemQuantity -> updateItemQuantity(event.item, event.newQuantity)
             is SaleCreationEvent.SelectProduct -> selectProduct(event.item, event.product)
             is SaleCreationEvent.ClearProductMatch -> clearProductMatch(event.item)
             is SaleCreationEvent.SubmitSale -> submitSale(event.paymentMethod)
+            is SaleCreationEvent.UndoLastChange -> undoLastChange()
             is SaleCreationEvent.ClearSubmitResult -> clearSubmitResult()
             is SaleCreationEvent.ClearItems -> clearItems()
             is SaleCreationEvent.ClearMergedKeys -> clearMergedKeys()
         }
     }
 
+    private fun recordUndoSnapshot() {
+        if (undoHistory.size >= MAX_UNDO_HISTORY) {
+            undoHistory.removeFirst()
+        }
+        undoHistory.addLast(_parsedItems.value.toList())
+        _canUndo.value = undoHistory.isNotEmpty()
+    }
+
+    private fun clearUndoHistory() {
+        undoHistory.clear()
+        _canUndo.value = false
+    }
+
+    private fun undoLastChange() {
+        if (undoHistory.isEmpty()) return
+        _parsedItems.value = undoHistory.removeLast()
+        _mergedItemKeys.value = emptySet()
+        _canUndo.value = undoHistory.isNotEmpty()
+    }
+
     private fun parseSpeechInput(texts: List<String>) {
         viewModelScope.launch {
             val matchedItems = parseAndMatchSpeechUseCase(texts)
+            if (matchedItems.isNotEmpty()) {
+                recordUndoSnapshot()
+            }
             val (merged, mergedKeys) = mergeItems(_parsedItems.value, matchedItems)
             _parsedItems.value = merged
             _mergedItemKeys.value = mergedKeys
         }
     }
-    
+
+    private fun addManualProduct(product: Product, quantity: Int) {
+        val clampedQty = quantity.coerceAtLeast(1)
+        recordUndoSnapshot()
+        val manualItem = ParsedSaleItem(
+            quantity = clampedQty,
+            parsedName = product.name,
+            matchedProduct = product
+        )
+        val (merged, mergedKeys) = mergeItems(_parsedItems.value, listOf(manualItem))
+        _parsedItems.value = merged
+        _mergedItemKeys.value = mergedKeys
+    }
+
     private fun removeItem(item: ParsedSaleItem) {
+        if (_parsedItems.value.none { it == item }) return
+        recordUndoSnapshot()
         _parsedItems.value = _parsedItems.value.filter { it != item }
     }
-    
+
     private fun updateItemQuantity(item: ParsedSaleItem, newQuantity: Int) {
         val clampedQuantity = newQuantity.coerceAtLeast(1)
+        val existing = _parsedItems.value.find { it == item } ?: return
+        if (existing.quantity == clampedQuantity) return
+        recordUndoSnapshot()
         _parsedItems.value = _parsedItems.value.map {
             if (it == item) it.copy(quantity = clampedQuantity) else it
         }
@@ -129,6 +182,8 @@ class SaleCreationViewModel @Inject constructor(
      * product already present in the list collapses into a single line.
      */
     private fun selectProduct(item: ParsedSaleItem, product: Product) {
+        if (_parsedItems.value.none { it == item }) return
+        recordUndoSnapshot()
         val withProduct = _parsedItems.value.map { current ->
             if (current == item) current.copy(matchedProduct = product) else current
         }
@@ -138,6 +193,9 @@ class SaleCreationViewModel @Inject constructor(
     }
 
     private fun clearProductMatch(item: ParsedSaleItem) {
+        val target = _parsedItems.value.find { it == item } ?: return
+        if (target.matchedProduct == null) return
+        recordUndoSnapshot()
         _parsedItems.value = _parsedItems.value.map { current ->
             if (current == item) current.copy(matchedProduct = null) else current
         }
@@ -186,6 +244,7 @@ class SaleCreationViewModel @Inject constructor(
                     }
                     _parsedItems.value = emptyList()
                     _mergedItemKeys.value = emptySet()
+                    clearUndoHistory()
                 },
                 onFailure = { error ->
                     _submitResult.value = SubmitResult.Error(
@@ -201,9 +260,12 @@ class SaleCreationViewModel @Inject constructor(
     private fun clearSubmitResult() {
         _submitResult.value = null
     }
-    
+
     private fun clearItems() {
+        if (_parsedItems.value.isEmpty()) return
+        recordUndoSnapshot()
         _parsedItems.value = emptyList()
+        _mergedItemKeys.value = emptySet()
     }
 
     private fun clearMergedKeys() {
