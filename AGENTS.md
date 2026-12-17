@@ -1,14 +1,13 @@
 # Project Instructions
 
-## Agent tooling
-This repo is used with Antigravity, KiloCode, and OpenCode. Skills, rules, and hooks are shared from `.agents/`; thin per-tool bridges live in `.opencode/` and `.kilo/`. See `AGENT-TOOLING.md` for the full layout.
+## Agent Tooling & Workflow
+- Shared skills, rules, subagents, and hooks live in `.agents/` with thin bridges in `.opencode/` and `.kilo/` (see `AGENT-TOOLING.md`).
+- Follow `.agents/rules/github-project-tracking.md` (`repo:mobile` on GitHub Projects #6) and `.agents/rules/secret-prevention.md`. Do **not** bypass pre-commit hooks with `git commit --no-verify` (enforced by hooks).
+- For non-trivial Android/Kotlin diffs, optionally run the read-only `mobile-code-reviewer` subagent before opening a PR and verify any findings against the actual files.
 
-## Rules
-- Follow `.agents/rules/github-project-tracking.md` — mandatory issue-first / branch-first / PR-first workflow on GitHub Projects #6.
-- Follow `.agents/rules/secret-prevention.md` — never commit credentials or `.env` files; commit only `.env.example` templates.
+## Build & Validation
+Run unit tests before completing changes (matches `.github/workflows/mobile-ci.yml`):
 
-## Workflow
-Non-trivial changes go through the 3-gate lifecycle: create/link GitHub issues on Project #6 with the `repo:mobile` label, branch as `<issue#>-<slug>`, then open a PR with test evidence and `Closes #<issue>`.
-
-## Build & test
-See `.github/workflows/mobile-ci.yml` for the authoritative build/test/lint commands for this repo.
+```bash
+./gradlew testDebugUnitTest --no-daemon
+```
