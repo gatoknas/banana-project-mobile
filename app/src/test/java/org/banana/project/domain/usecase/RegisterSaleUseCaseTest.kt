@@ -53,9 +53,13 @@ class RegisterSaleUseCaseTest {
 
     private class FakeAuthRepository(private val user: User?) : AuthRepository {
         override suspend fun login(username: String, password: String): Result<Unit> = Result.success(Unit)
+        override suspend fun completeOidcLogin(accessToken: String, refreshToken: String?, authStateJson: String?): Result<User> =
+            user?.let { Result.success(it) } ?: Result.failure(IllegalStateException("no user"))
         override fun logout() {}
         override fun getAccessToken(): String? = null
         override fun getRefreshToken(): String? = null
+        override fun getAuthProvider(): String = "oidc"
+        override fun hasOfflineSession(): Boolean = user != null
         override fun getCurrentUser(): User? = user
     }
 

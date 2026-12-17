@@ -3,6 +3,7 @@ package org.banana.project.data.network
 import org.banana.project.data.network.models.CategoryDto
 import org.banana.project.data.network.models.LoginRequest
 import org.banana.project.data.network.models.LoginResponse
+import org.banana.project.data.network.models.MeResponse
 import org.banana.project.data.network.models.ProductDto
 import org.banana.project.data.network.models.RefreshRequest
 import org.banana.project.data.network.models.SaleRequestDto
@@ -18,6 +19,9 @@ interface BananaApi {
 
     @POST("/refresh")
     fun refreshToken(@Body request: RefreshRequest): Call<LoginResponse>
+
+    @GET("/api/v1/me")
+    suspend fun getMe(): MeResponse
 
     @GET("/api/v1/products")
     suspend fun getProducts(): List<ProductDto>

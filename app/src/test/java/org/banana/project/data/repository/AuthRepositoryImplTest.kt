@@ -6,11 +6,15 @@ import org.banana.project.data.network.BananaApi
 import org.banana.project.data.network.models.CategoryDto
 import org.banana.project.data.network.models.LoginRequest
 import org.banana.project.data.network.models.LoginResponse
+import org.banana.project.data.network.models.MeResponse
 import org.banana.project.data.network.models.ProductDto
 import org.banana.project.data.network.models.RefreshRequest
 import org.banana.project.data.network.models.SaleRequestDto
 import org.banana.project.data.network.models.SaleResponseDto
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import retrofit2.Call
 
@@ -18,6 +22,18 @@ class AuthRepositoryImplTest {
 
     private class FakeApi : BananaApi {
         var shouldSucceed = true
+        var meShouldSucceed = true
+        var meResponse = MeResponse(
+            id = 7L,
+            fullName = "Ana Cajera",
+            username = "ana",
+            email = "ana@ayurami.com",
+            role = "ayurami-salesperson",
+            isActive = true,
+            externalSub = "ak-sub-7",
+            authProvider = "oidc"
+        )
+
         override suspend fun login(request: LoginRequest): LoginResponse {
             if (shouldSucceed) {
                 return LoginResponse("token_123", "refresh_123")
@@ -27,6 +43,11 @@ class AuthRepositoryImplTest {
 
         override fun refreshToken(request: RefreshRequest): Call<LoginResponse> {
             throw NotImplementedError("Not needed for this test")
+        }
+
+        override suspend fun getMe(): MeResponse {
+            if (meShouldSucceed) return meResponse
+            throw Exception("HTTP 403")
         }
 
         override suspend fun getProducts(): List<ProductDto> = emptyList()
@@ -97,10 +118,55 @@ class AuthRepositoryImplTest {
             val repo = AuthRepositoryImpl(fakeApi, fakePrefs)
 
             val result = repo.login("user", "pass")
-            
+
             assertEquals(tc.name, tc.expectedResult, result.isSuccess)
             assertEquals(tc.name, tc.expectedToken, repo.getAccessToken())
             assertEquals(tc.name, tc.expectedRefresh, repo.getRefreshToken())
+        }
+    }
+
+    @Test
+    fun `test completeOidcLogin and offline session cache TDT`() = runBlocking {
+        data class OidcCase(
+            val name: String,
+            val meSucceeds: Boolean,
+            val role: String,
+            val expectedSuccess: Boolean,
+            val expectedDisplayRole: String?
+        )
+
+        val cases = listOf(
+            OidcCase("OIDC salesperson hydrated and cached", true, "ayurami-salesperson", true, "Vendedor"),
+            OidcCase("OIDC admin hydrated and cached", true, "ayurami-admin", true, "Administrador"),
+            OidcCase("OIDC /me 403 clears tokens cleanly", false, "ayurami-salesperson", false, null)
+        )
+
+        for (tc in cases) {
+            val fakeApi = FakeApi().apply {
+                meShouldSucceed = tc.meSucceeds
+                meResponse = meResponse.copy(role = tc.role)
+            }
+            val fakePrefs = FakeSharedPreferences()
+            val repo = AuthRepositoryImpl(fakeApi, fakePrefs)
+
+            val result = repo.completeOidcLogin("oidc_access", "oidc_refresh", """{"state":"ok"}""")
+            assertEquals(tc.name, tc.expectedSuccess, result.isSuccess)
+
+            if (tc.expectedSuccess) {
+                assertEquals(AuthRepositoryImpl.PROVIDER_OIDC, repo.getAuthProvider())
+                assertTrue(repo.hasOfflineSession())
+                val user = repo.getCurrentUser()
+                assertEquals("7", user?.id)
+                assertEquals("ana", user?.username)
+                assertEquals(tc.expectedDisplayRole, user?.role)
+
+                repo.logout()
+                assertFalse(repo.hasOfflineSession())
+                assertNull(repo.getCurrentUser())
+            } else {
+                assertNull(repo.getAccessToken())
+                assertFalse(repo.hasOfflineSession())
+            }
         }
     }
 }
